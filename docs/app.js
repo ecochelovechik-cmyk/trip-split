@@ -15,7 +15,7 @@ var LS_LANG = "ts.lang";
 var LS_HISTORY_PREFIX = "ts.history.";
 var HISTORY_MAX = 200;
 var POLL_MS = 8000;
-var APP_VERSION_DATE = "19.09.2026";
+var APP_VERSION_DATE = "29.09.2026";
 var CATS = ["food","transport","lodging","fun","shopping","other"];
 var CAT_ICON = {food:"🍔", transport:"🚗", lodging:"🏨", fun:"🎉", shopping:"🛍️", other:"✳️"};
 var NO_DEC = {UZS:1,JPY:1,KRW:1,VND:1,IDR:1,CLP:1,ISK:1,HUF:1,KZT:1,KGS:1,TJS:1,LAK:1,MMK:1,KHR:1,PYG:1,RWF:1,XOF:1,XAF:1,COP:1,IRR:1,AMD:1};
@@ -1097,7 +1097,10 @@ function renderTrip(){
   h.push('<section><div class="eyebrow">'+esc(T("section.expenses.title"))+'<span class="sp"></span></div><div class="card">');
   h.push('<div class="filterbar"><input class="inp" id="filter" placeholder="'+esc(T("expenses.filterPlaceholder"))+'" value="'+esc(filterText)+'">'+
          '<button class="btn btn-sm" data-act="copy">'+esc(T("expenses.copySummary"))+'</button>'+
-         '<button class="btn btn-sm" data-act="table">'+esc(T("expenses.downloadTable"))+'</button></div>');
+         '<button class="btn btn-sm" data-act="table">'+esc(T("expenses.downloadTable"))+'</button>'+
+         '<button class="btn btn-sm" data-act="image">'+esc(T("export.image"))+'</button>'+
+         '<button class="btn btn-sm" data-act="pdf">'+esc(T("export.pdf"))+'</button>'+
+         '<button class="btn btn-sm" data-act="share">'+esc(T("export.share"))+'</button></div>');
   h.push('<div class="filterbar chips">'+
     chipHTML("radio","expcatfilter","ecf-all","",!filterCategory,T("expenses.filterCategoryAll"),"soft",' data-act="catfilter"')+
     CATS.map(function(c){ return chipHTML("radio","expcatfilter","ecf-"+c,c,filterCategory===c,CAT_ICON[c]+" "+T("category."+c),"soft",' data-act="catfilter"'); }).join("")+
@@ -1414,6 +1417,9 @@ app.addEventListener("click", function(ev){
     case "delcur": removeCurrencyInline(t.getAttribute("data-code")); break;
     case "copy": copySummary(); break;
     case "table": downloadTable(); break;
+    case "image": downloadTripImage(); break;
+    case "pdf": downloadTripPdf(); break;
+    case "share": shareTripImage(); break;
   }
 });
 app.addEventListener("change", function(ev){
@@ -1756,12 +1762,14 @@ function openSettle(i){
   var m = modal(T("settleModal.title"),
     "<div>"+esc(nameOf(tr.from))+" → "+esc(nameOf(tr.to))+"</div>"+
     '<div class="field"><label for="sAmt">'+esc(T("settleModal.amountLabel",{base:baseCode()}))+'</label><input class="inp num" id="sAmt" inputmode="decimal" value="'+(tr.cents/100).toFixed(dec)+'"></div>'+
-    '<div class="hint">'+esc(T("settleModal.hint"))+'</div>',
+    '<div class="hint">'+esc(T("settleModal.hint"))+'</div>'+
+    '<div class="field"><label for="sNote">'+esc(T("settleModal.noteLabel"))+'</label><input class="inp" id="sNote" placeholder="'+esc(T("settleModal.notePlaceholder"))+'"></div>',
     '<div style="flex:1"></div><button class="btn" data-close>'+esc(T("modal.cancel"))+'</button><button class="btn btn-primary" id="ok">'+esc(T("settleModal.ok"))+'</button>');
   m.querySelector("#ok").addEventListener("click", function(){
     var a = parseAmount(m.querySelector("#sAmt").value);
     if(!isFinite(a) || a<=0){ toast(T("settleModal.amountRequired")); return; }
-    commit("payment.add", {payid: uid(), from: tr.from, to: tr.to, amount: a, date: todayISO(), note:""});
+    var note = (m.querySelector("#sNote").value || "").trim();
+    commit("payment.add", {payid: uid(), from: tr.from, to: tr.to, amount: a, date: todayISO(), note: note});
     m.close();
   });
 }
@@ -1797,12 +1805,19 @@ function openWhy(pid){
     h.push('<div class="why-head">'+esc(T("section.payments.title"))+'</div><div class="why-group">');
     b.payments.forEach(function(pay){
       var c = Math.round((Number(pay.amount)||0)*100);
-      h.push(line(nameOf(pay.from)+" → "+nameOf(pay.to), pay.date||"", money(c)));
+      h.push(line(nameOf(pay.from)+" → "+nameOf(pay.to), (pay.date||"") + (pay.note?" · "+pay.note:""), money(c)));
     });
     h.push('</div>');
   }
   h.push('<div class="hint">'+esc(T("why.netHint"))+'</div>');
-  modal(T("why.title", {name:p.name}), h.join(""), '<div style="flex:1"></div><button class="btn" data-close>'+esc(T("modal.close"))+'</button>');
+  var m = modal(T("why.title", {name:p.name}), h.join(""),
+    '<button class="btn btn-sm" id="whyImg">'+esc(T("export.image"))+'</button>'+
+    '<button class="btn btn-sm" id="whyPdf">'+esc(T("export.pdf"))+'</button>'+
+    '<button class="btn btn-sm" id="whyShare">'+esc(T("export.share"))+'</button>'+
+    '<div style="flex:1"></div><button class="btn" data-close>'+esc(T("modal.close"))+'</button>');
+  m.querySelector("#whyImg").addEventListener("click", function(){ downloadPersonImage(pid); });
+  m.querySelector("#whyPdf").addEventListener("click", function(){ downloadPersonPdf(pid); });
+  m.querySelector("#whyShare").addEventListener("click", function(){ sharePersonImage(pid); });
 }
 
 /* Модалка «за что» для строки перевода: из каких трат сложился долг внутри пары. */
@@ -1824,7 +1839,7 @@ function openWhyPair(i){
     h.push('<div class="why-group"><div class="why-group-head">'+esc(head)+'<span class="num">'+esc(money(total))+'</span></div>');
     list.forEach(function(x){
       if(x.e) h.push(line(x.e.title || T("expenses.noTitle"), (x.e.date||"") + " · " + moneyRaw(x.e.amount, x.e.cur) + " · " + T("why.splitAmong", {n:(x.e.parts||[]).length}), money(x.cents)));
-      else h.push(line(nameOf(x.pay.from)+" → "+nameOf(x.pay.to), x.pay.date||"", money(x.cents)));
+      else h.push(line(nameOf(x.pay.from)+" → "+nameOf(x.pay.to), (x.pay.date||"") + (x.pay.note?" · "+x.pay.note:""), money(x.cents)));
     });
     h.push('</div>');
   }
@@ -1832,7 +1847,14 @@ function openWhyPair(i){
   group(T("why.pair.paidFor", {payer:from, who:to}), minus);
   group(T("section.payments.title"), pays);
   h.push('<div class="why-head">'+esc(T("why.pair.total", {from:from, to:to}))+'<b class="num">'+esc(money(t.cents))+'</b></div>');
-  modal(from+" → "+to, h.join(""), '<div style="flex:1"></div><button class="btn" data-close>'+esc(T("modal.close"))+'</button>');
+  var m = modal(from+" → "+to, h.join(""),
+    '<button class="btn btn-sm" id="pairImg">'+esc(T("export.image"))+'</button>'+
+    '<button class="btn btn-sm" id="pairPdf">'+esc(T("export.pdf"))+'</button>'+
+    '<button class="btn btn-sm" id="pairShare">'+esc(T("export.share"))+'</button>'+
+    '<div style="flex:1"></div><button class="btn" data-close>'+esc(T("modal.close"))+'</button>');
+  m.querySelector("#pairImg").addEventListener("click", function(){ downloadPairImage(t.from, t.to); });
+  m.querySelector("#pairPdf").addEventListener("click", function(){ downloadPairPdf(t.from, t.to); });
+  m.querySelector("#pairShare").addEventListener("click", function(){ sharePairImage(t.from, t.to); });
 }
 
 /* ========== итог текстом ========== */
@@ -1981,9 +2003,9 @@ function exportTableRows(){
   if(S.payments.length){
     rows.push([]);
     rows.push([T("section.payments.title")]);
-    rows.push([T("table.col.date"), T("table.col.from"), T("table.col.to"), T("table.col.amountBase",{base:base})]);
+    rows.push([T("table.col.date"), T("table.col.from"), T("table.col.to"), T("table.col.amountBase",{base:base}), T("table.col.note")]);
     S.payments.slice().sort(function(a,b){ return (a.date||"") < (b.date||"") ? -1 : 1; }).forEach(function(p){
-      rows.push([p.date || "", nameOf(p.from), nameOf(p.to), Number(p.amount)||0]);
+      rows.push([p.date || "", nameOf(p.from), nameOf(p.to), Number(p.amount)||0, p.note || ""]);
     });
   }
 
@@ -2038,6 +2060,397 @@ function copySummary(){
   if(navigator.clipboard && navigator.clipboard.writeText){
     navigator.clipboard.writeText(text).then(function(){ toast(T("summary.copied")); }, fallback);
   } else fallback();
+}
+
+/* ========== экспорт в картинку / PDF ==========
+   Рисуем отчёт на canvas сами, без внешних библиотек (тот же принцип, что и xlsx выше).
+   Кириллица тут не проблема — canvas использует системные шрифты, а не встроенные
+   в файл, поэтому не задевает историю про PDF-шрифты без кириллицы. */
+var REPORT_PAL = {
+  bg:"#EEF1EF", surface:"#FFFFFF", surface2:"#F5F8F6", ink:"#10201F", muted:"#5C706C",
+  line:"#D7DEDB", accent:"#B87914", accentSoft:"#F5E7CB", pos:"#166F55", neg:"#A93341"
+};
+var REPORT_SANS = "'Golos Text', system-ui, -apple-system, 'Segoe UI', sans-serif";
+var REPORT_DISPLAY = "'Unbounded', system-ui, sans-serif";
+var REPORT_MONO = "'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace";
+
+function reportTruncate(ctx, text, maxWidth){
+  text = String(text == null ? "" : text);
+  if(ctx.measureText(text).width <= maxWidth) return text;
+  var lo = 0, hi = text.length, ell = "…";
+  while(lo < hi){
+    var mid = (lo + hi + 1) >> 1;
+    if(ctx.measureText(text.slice(0, mid) + ell).width <= maxWidth) lo = mid; else hi = mid - 1;
+  }
+  return text.slice(0, lo) + ell;
+}
+function reportWrap(ctx, text, maxWidth, maxLines){
+  var words = String(text == null ? "" : text).split(/\s+/).filter(Boolean);
+  var lines = [], cur = "";
+  words.forEach(function(w){
+    var t = cur ? cur + " " + w : w;
+    if(ctx.measureText(t).width > maxWidth && cur){ lines.push(cur); cur = w; } else cur = t;
+  });
+  if(cur) lines.push(cur);
+  if(!lines.length) lines.push("");
+  if(maxLines && lines.length > maxLines){
+    lines = lines.slice(0, maxLines);
+    lines[maxLines-1] = reportTruncate(ctx, lines[maxLines-1] + " …", maxWidth);
+  }
+  return lines;
+}
+
+/* Раскладка блоков в список готовых команд рисования + итоговая высота.
+   Один проход: canvas 1×1 нужен только чтобы измерять текст (высота холста
+   на measureText не влияет), реальный холст создаём уже нужного размера. */
+function reportLayout(blocks, width){
+  var pad = 22, contentW = width - pad*2, pal = REPORT_PAL;
+  var meas = document.createElement("canvas").getContext("2d");
+  var ops = [], y = pad;
+  function text(x, yy, s, font, color, align){
+    ops.push({o:"text", x:x, y:yy, text:s, font:font, color:color, align:align||"left"});
+  }
+  blocks.forEach(function(b){
+    if(b.t === "title"){
+      var font = "700 21px " + REPORT_DISPLAY;
+      meas.font = font;
+      text(pad, y+21, reportTruncate(meas, b.text, contentW), font, pal.ink);
+      y += 32;
+    } else if(b.t === "meta"){
+      var f2 = "500 12.5px " + REPORT_SANS;
+      meas.font = f2;
+      text(pad, y+13, reportTruncate(meas, b.text, contentW), f2, pal.muted);
+      y += 24;
+    } else if(b.t === "space"){
+      y += (b.h || 10);
+    } else if(b.t === "stats"){
+      var n = b.items.length, h = 60, colW = contentW / n;
+      ops.push({o:"rect", x:pad, y:y, w:contentW, h:h, color:pal.surface, border:pal.line, radius:12});
+      b.items.forEach(function(it, i){
+        var cx = pad + colW*i + 14;
+        var lf = "700 9.5px " + REPORT_DISPLAY;
+        meas.font = lf;
+        text(cx, y+20, reportTruncate(meas, it.label, colW-24), lf, pal.muted);
+        var vf = "700 16px " + REPORT_MONO;
+        meas.font = vf;
+        text(cx, y+42, reportTruncate(meas, it.value, colW-24), vf, pal.ink);
+      });
+      y += h + 14;
+    } else if(b.t === "head"){
+      var hh = 32;
+      ops.push({o:"rect", x:pad, y:y, w:contentW, h:hh, color:pal.surface2, radius:8});
+      var hf = "600 13px " + REPORT_SANS;
+      meas.font = hf;
+      var rightW = 0, af = "700 13px " + REPORT_MONO;
+      if(b.amount != null){ meas.font = af; rightW = meas.measureText(b.amount).width + 10; }
+      meas.font = hf;
+      text(pad+12, y+21, reportTruncate(meas, b.text, contentW-24-rightW), hf, pal.ink);
+      if(b.amount != null) text(pad+contentW-12, y+21, b.amount, af, pal.ink, "right");
+      y += hh + 6;
+    } else if(b.t === "sub"){
+      var sf = "600 12px " + REPORT_SANS;
+      meas.font = sf;
+      text(pad+4, y+15, reportTruncate(meas, b.text, contentW-8), sf, pal.muted);
+      y += 20;
+    } else if(b.t === "row"){
+      var rf = "700 14px " + REPORT_MONO;
+      meas.font = rf;
+      var rw = meas.measureText(b.right).width;
+      var lf2 = "500 14px " + REPORT_SANS;
+      meas.font = lf2;
+      var left = reportTruncate(meas, b.left, contentW - rw - 30);
+      var hasSub = !!b.sub;
+      var rh = hasSub ? 54 : 40;
+      ops.push({o:"rect", x:pad, y:y, w:contentW, h:rh, color:pal.surface, border:pal.line, radius:10});
+      text(pad+12, y+(hasSub?21:24), left, lf2, pal.ink);
+      if(hasSub){
+        var suf = "400 11.5px " + REPORT_SANS;
+        meas.font = suf;
+        text(pad+12, y+38, reportTruncate(meas, b.sub, contentW-24), suf, pal.muted);
+      }
+      var rc = b.color === "pos" ? pal.pos : b.color === "neg" ? pal.neg : pal.ink;
+      text(pad+contentW-12, y+(hasSub?21:24), b.right, rf, rc, "right");
+      y += rh + 6;
+    } else if(b.t === "hint"){
+      var hif = "400 11.5px " + REPORT_SANS;
+      meas.font = hif;
+      reportWrap(meas, b.text, contentW, 3).forEach(function(ln){
+        text(pad, y+13, ln, hif, pal.muted); y += 16;
+      });
+      y += 4;
+    }
+  });
+  y += pad - 6;
+  return { ops: ops, width: width, height: Math.round(y) };
+}
+
+function reportRenderCanvas(blocks, width){
+  var layout = reportLayout(blocks, width || 680);
+  var scale = 2;
+  var c = document.createElement("canvas");
+  c.width = layout.width * scale; c.height = layout.height * scale;
+  var ctx = c.getContext("2d");
+  ctx.scale(scale, scale);
+  ctx.fillStyle = REPORT_PAL.bg;
+  ctx.fillRect(0, 0, layout.width, layout.height);
+  function roundRect(x,y,w,h,r){
+    ctx.beginPath();
+    ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+  }
+  layout.ops.forEach(function(op){
+    if(op.o === "rect"){
+      roundRect(op.x, op.y, op.w, op.h, op.radius||0);
+      ctx.fillStyle = op.color; ctx.fill();
+      if(op.border){ ctx.strokeStyle = op.border; ctx.lineWidth = 1; ctx.stroke(); }
+    } else if(op.o === "text"){
+      ctx.font = op.font; ctx.fillStyle = op.color; ctx.textAlign = op.align; ctx.textBaseline = "alphabetic";
+      ctx.fillText(op.text, op.x, op.y);
+    }
+  });
+  return c;
+}
+
+/* ---- данные отчёта: общий итог поездки ---- */
+function buildTripReportBlocks(){
+  var c = compute(), tr = transfers(c.rows);
+  var perPerson = S.people.length ? Math.round(c.total/S.people.length) : 0;
+  var blocks = [];
+  blocks.push({t:"title", text: S.trip.name || T("trips.untitled")});
+  blocks.push({t:"meta", text: T("app.brand") + " · " + todayISO()});
+  blocks.push({t:"space", h:6});
+  blocks.push({t:"stats", items:[
+    {label:T("totals.spent"), value: money(c.total)},
+    {label:T("totals.perPerson"), value: money(perPerson)},
+    {label:T("totals.people"), value: String(S.people.length)}
+  ]});
+  blocks.push({t:"head", text: T("section.transfers.title")});
+  if(!tr.length) blocks.push({t:"hint", text: T("transfers.allClear.hint")});
+  else tr.forEach(function(t){
+    blocks.push({t:"row", left: nameOf(t.from) + " → " + nameOf(t.to), right: money(t.cents)});
+  });
+  blocks.push({t:"space", h:8});
+  blocks.push({t:"head", text: T("section.balances.title")});
+  c.rows.forEach(function(r){
+    var shown = withoutNoise(r.balance);
+    var detail = r.settled ? T("balances.detailSettled",{paid:money(r.paid),share:money(r.share),settled:(r.settled>0?"+":"")+money(r.settled)}) : T("balances.detail",{paid:money(r.paid),share:money(r.share)});
+    blocks.push({t:"row", left:r.name, sub:detail, right:(shown>0?"+":"")+money(shown), color: shown>0?"pos":shown<0?"neg":null});
+  });
+  return blocks;
+}
+
+/* ---- данные отчёта: расшифровка одного участника («за что») ---- */
+function buildPersonReportBlocks(pid){
+  var p = personById(pid), b = personBreakdown(pid);
+  var blocks = [];
+  blocks.push({t:"title", text: p ? p.name : "—"});
+  blocks.push({t:"meta", text: (S.trip.name || T("trips.untitled")) + " · " + todayISO()});
+  blocks.push({t:"space", h:6});
+  blocks.push({t:"head", text: T("why.shareTotal"), amount: money(b.shareTotal)});
+  if(!b.groups.length) blocks.push({t:"hint", text: T("why.noShare")});
+  b.groups.forEach(function(g){
+    blocks.push({t:"sub", text: g.payer === pid ? T("why.groupSelf") : T("why.groupOwe", {name: g.payer ? nameOf(g.payer) : "?"})});
+    g.items.forEach(function(it){
+      var e = it.e, n = (e.parts||[]).length;
+      blocks.push({t:"row", left: e.title || T("expenses.noTitle"),
+        sub: (e.date||"") + " · " + moneyRaw(e.amount, e.cur) + " · " + T("why.splitAmong", {n:n}),
+        right: money(it.cents)});
+    });
+  });
+  if(b.paidFor.length){
+    blocks.push({t:"space", h:8});
+    blocks.push({t:"head", text: T("why.paidTotal"), amount: money(b.paidTotal)});
+    b.paidFor.forEach(function(it){
+      blocks.push({t:"row", left: it.e.title || T("expenses.noTitle"),
+        sub: (it.e.date||"") + " · " + T("why.forOthers", {amount: money(it.others)}),
+        right: money(it.cents)});
+    });
+  }
+  if(b.payments.length){
+    blocks.push({t:"space", h:8});
+    blocks.push({t:"head", text: T("section.payments.title")});
+    b.payments.forEach(function(pay){
+      var c = Math.round((Number(pay.amount)||0)*100);
+      blocks.push({t:"row", left: nameOf(pay.from)+" → "+nameOf(pay.to), sub: (pay.date||"") + (pay.note?" · "+pay.note:""), right: money(c)});
+    });
+  }
+  blocks.push({t:"space", h:4});
+  blocks.push({t:"hint", text: T("why.netHint")});
+  return blocks;
+}
+
+/* ---- данные отчёта: разбор долга между двумя конкретными участниками ---- */
+function buildPairReportBlocks(fromId, toId){
+  var from = nameOf(fromId), to = nameOf(toId);
+  var pi = pairItems(fromId, toId);
+  var plus = pi.items.filter(function(x){ return x.e && x.sign > 0; });
+  var minus = pi.items.filter(function(x){ return x.e && x.sign < 0; });
+  var pays = pi.items.filter(function(x){ return x.pay; });
+  var blocks = [];
+  blocks.push({t:"title", text: from + " → " + to});
+  blocks.push({t:"meta", text: (S.trip.name || T("trips.untitled")) + " · " + todayISO()});
+  blocks.push({t:"space", h:6});
+  function group(head, list){
+    if(!list.length) return;
+    var total = list.reduce(function(s,x){ return s+x.cents; }, 0);
+    blocks.push({t:"head", text: head, amount: money(total)});
+    list.forEach(function(x){
+      if(x.e){
+        var n = (x.e.parts||[]).length;
+        blocks.push({t:"row", left: x.e.title || T("expenses.noTitle"),
+          sub: (x.e.date||"") + " · " + moneyRaw(x.e.amount, x.e.cur) + " · " + T("why.splitAmong", {n:n}),
+          right: money(x.cents)});
+      } else {
+        blocks.push({t:"row", left: nameOf(x.pay.from)+" → "+nameOf(x.pay.to),
+          sub: (x.pay.date||"") + (x.pay.note?" · "+x.pay.note:""), right: money(x.cents)});
+      }
+    });
+    blocks.push({t:"space", h:8});
+  }
+  group(T("why.pair.paidFor", {payer:to, who:from}), plus);
+  group(T("why.pair.paidFor", {payer:from, who:to}), minus);
+  group(T("section.payments.title"), pays);
+  blocks.push({t:"head", text: T("why.pair.total", {from:from, to:to}), amount: money(pi.net)});
+  return blocks;
+}
+
+/* ---- вывод: скачать PNG ---- */
+function reportFileBase(extra){
+  var name = (S.trip.name || "poezdka").replace(/[\\/:*?"<>|]/g,"").trim().replace(/\s+/g,"-");
+  if(extra) name += "-" + extra.replace(/[\\/:*?"<>|]/g,"").trim().replace(/\s+/g,"-");
+  return name + "-" + todayISO();
+}
+/* data:-ссылка вместо blob: — надёжнее скачивается на части телефонов
+   (тот же приём и та же причина, что в калькуляторе себестоимости). */
+function downloadCanvasPng(canvas, filename){
+  canvas.toBlob(function(blob){
+    if(!blob){ toast(T("export.failed")); return; }
+    var reader = new FileReader();
+    reader.onload = function(){
+      var link = document.createElement("a");
+      link.href = reader.result; link.download = filename + ".png";
+      document.body.appendChild(link); link.click(); document.body.removeChild(link);
+    };
+    reader.onerror = function(){
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement("a");
+      link.href = url; link.download = filename + ".png";
+      document.body.appendChild(link); link.click(); document.body.removeChild(link);
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
+    };
+    reader.readAsDataURL(blob);
+  }, "image/png");
+}
+function downloadTripImage(){
+  try { downloadCanvasPng(reportRenderCanvas(buildTripReportBlocks()), reportFileBase()); toast(T("export.imageDownloaded")); }
+  catch(e){ toast(T("export.failed")); }
+}
+function downloadPersonImage(pid){
+  var p = personById(pid);
+  try { downloadCanvasPng(reportRenderCanvas(buildPersonReportBlocks(pid)), reportFileBase(p && p.name)); toast(T("export.imageDownloaded")); }
+  catch(e){ toast(T("export.failed")); }
+}
+function downloadPairImage(fromId, toId){
+  try { downloadCanvasPng(reportRenderCanvas(buildPairReportBlocks(fromId, toId)), reportFileBase(nameOf(fromId)+"-"+nameOf(toId))); toast(T("export.imageDownloaded")); }
+  catch(e){ toast(T("export.failed")); }
+}
+
+/* ---- вывод: скачать PDF ----
+   PDF — один XObject-картинка на всю страницу (JPEG), без встраивания шрифтов:
+   с кириллицей у стандартных PDF-шрифтов иначе беда, а тут её просто нет —
+   текст уже растеризован в canvas. Страница в CSS-пикселях (1px = 1pt),
+   картинка внутри — retina-разрешения, поэтому печать/просмотр чёткие. */
+function reportPdfBytes(canvas, cssW, cssH){
+  function bytes(s){ return new TextEncoder().encode(s); }
+  var jpegUrl = canvas.toDataURL("image/jpeg", 0.92);
+  var b64 = jpegUrl.split(",")[1] || "";
+  var bin = atob(b64);
+  var img = new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++) img[i] = bin.charCodeAt(i);
+
+  var content = bytes("q\n" + cssW.toFixed(2) + " 0 0 " + cssH.toFixed(2) + " 0 0 cm\n/Im0 Do\nQ");
+  var imgDict = "<< /Type /XObject /Subtype /Image /Width " + canvas.width + " /Height " + canvas.height +
+    " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + img.length + " >>";
+
+  var parts = [bytes("%PDF-1.4\n")];
+  var offsets = [0];
+  function addObj(num, headerStr, streamBytes){
+    offsets[num] = parts.reduce(function(s,p){ return s+p.length; }, 0);
+    parts.push(bytes(num + " 0 obj\n" + headerStr));
+    if(streamBytes){
+      parts.push(bytes("\nstream\n")); parts.push(streamBytes); parts.push(bytes("\nendstream"));
+    }
+    parts.push(bytes("\nendobj\n"));
+  }
+  addObj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  addObj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+  addObj(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + cssW.toFixed(2) + " " + cssH.toFixed(2) + "] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>");
+  addObj(4, imgDict, img);
+  addObj(5, "<< /Length " + content.length + " >>", content);
+
+  var xrefStart = parts.reduce(function(s,p){ return s+p.length; }, 0);
+  var xref = "xref\n0 6\n0000000000 65535 f \n";
+  for(var n=1;n<=5;n++){ xref += (Array(11).join("0")+offsets[n]).slice(-10) + " 00000 n \n"; }
+  parts.push(bytes(xref));
+  parts.push(bytes("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" + xrefStart + "\n%%EOF"));
+
+  var total = parts.reduce(function(s,p){ return s+p.length; }, 0);
+  var out = new Uint8Array(total), off = 0;
+  parts.forEach(function(p){ out.set(p, off); off += p.length; });
+  return out;
+}
+function downloadPdf(canvas, filename){
+  try {
+    var cssW = canvas.width/2, cssH = canvas.height/2;
+    var pdfBytes = reportPdfBytes(canvas, cssW, cssH);
+    var blob = new Blob([pdfBytes], {type:"application/pdf"});
+    var reader = new FileReader();
+    reader.onload = function(){
+      var link = document.createElement("a");
+      link.href = reader.result; link.download = filename + ".pdf";
+      document.body.appendChild(link); link.click(); document.body.removeChild(link);
+    };
+    reader.onerror = function(){
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement("a");
+      link.href = url; link.download = filename + ".pdf";
+      document.body.appendChild(link); link.click(); document.body.removeChild(link);
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
+    };
+    reader.readAsDataURL(blob);
+    toast(T("export.pdfDownloaded"));
+  } catch(e){ toast(T("export.failed")); }
+}
+function downloadTripPdf(){ downloadPdf(reportRenderCanvas(buildTripReportBlocks()), reportFileBase()); }
+function downloadPersonPdf(pid){ var p = personById(pid); downloadPdf(reportRenderCanvas(buildPersonReportBlocks(pid)), reportFileBase(p && p.name)); }
+function downloadPairPdf(fromId, toId){ downloadPdf(reportRenderCanvas(buildPairReportBlocks(fromId, toId)), reportFileBase(nameOf(fromId)+"-"+nameOf(toId))); }
+
+/* ---- вывод: «Поделиться» — системное окно отправки (Telegram, WhatsApp и т.д.),
+   если телефон это умеет; иначе просто скачивание картинки. ---- */
+function shareCanvasImage(canvas, filename, titleText){
+  canvas.toBlob(function(blob){
+    if(!blob){ toast(T("export.failed")); return; }
+    var file = new File([blob], filename + ".png", {type:"image/png"});
+    if(navigator.canShare && navigator.share && navigator.canShare({files:[file]})){
+      navigator.share({files:[file], title: titleText}).catch(function(){});
+    } else {
+      downloadCanvasPng(canvas, filename);
+      toast(T("export.shareUnsupported"));
+    }
+  }, "image/png");
+}
+function shareTripImage(){
+  try { shareCanvasImage(reportRenderCanvas(buildTripReportBlocks()), reportFileBase(), T("export.shareTitleTrip", {trip: S.trip.name || T("trips.untitled")})); }
+  catch(e){ toast(T("export.failed")); }
+}
+function sharePersonImage(pid){
+  var p = personById(pid);
+  try { shareCanvasImage(reportRenderCanvas(buildPersonReportBlocks(pid)), reportFileBase(p && p.name), T("export.shareTitlePerson", {trip: S.trip.name || T("trips.untitled"), name: p ? p.name : ""})); }
+  catch(e){ toast(T("export.failed")); }
+}
+function sharePairImage(fromId, toId){
+  try { shareCanvasImage(reportRenderCanvas(buildPairReportBlocks(fromId, toId)), reportFileBase(nameOf(fromId)+"-"+nameOf(toId)), T("export.shareTitlePair", {trip: S.trip.name || T("trips.untitled"), from: nameOf(fromId), to: nameOf(toId)})); }
+  catch(e){ toast(T("export.failed")); }
 }
 
 /* ========== toast ========== */
