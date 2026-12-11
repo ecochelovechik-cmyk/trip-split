@@ -796,7 +796,7 @@ function fmtAmount(amount, code) {
 }
 
 /**
- * Пишет в привязанный чат, что изменилось, и текущий расклад «кто кому должен».
+ * Пишет в привязанный чат только то, что изменилось (без расклада долгов — он в /itog и вечерней сводке).
  * Одно сообщение на запрос, даже если операций пришло несколько.
  * @param {object} env
  * @param {{id:string, chat_id:string, title:string}} trip
@@ -817,24 +817,12 @@ async function notifyTripOps(env, trip, appliedIds, author) {
     }
     if (!lines.length) return; // пришла только настройка — молчим
 
-    const { rows } = computeBalances(state);
-    const transfers = computeTransfers(state);
-    const base = state.trip.base;
-
+    // Только то, что произошло. Расклад «кто кому должен» сюда НЕ дописываем
+    // (решение Рашида 12.12.2026: в каждом сообщении — портянка и шум);
+    // он есть по /itog и раз в сутки в вечерней сводке.
     const out = [];
     if (author) out.push(`<i>${esc(author)}</i>`);
     out.push(...lines);
-    out.push("");
-    if (!transfers.length) {
-      out.push("✅ Все в расчёте.");
-    } else {
-      out.push("<b>Кто кому должен:</b>");
-      for (const t of transfers) {
-        const from = rows.find((r) => r.id === t.from);
-        const to = rows.find((r) => r.id === t.to);
-        out.push(`${esc(from ? from.name : "?")} → ${esc(to ? to.name : "?")}: ${esc(fmtCents(t.cents, base))}`);
-      }
-    }
     await sendMessage(env.BOT_TOKEN, trip.chat_id, out.join("\n"));
   } catch (e) {
     // уведомление — не критичный путь: операции уже записаны, молча не роняем API
