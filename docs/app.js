@@ -15,7 +15,7 @@ var LS_LANG = "ts.lang";
 var LS_HISTORY_PREFIX = "ts.history.";
 var HISTORY_MAX = 200;
 var POLL_MS = 8000;
-var APP_VERSION_DATE = "29.09.2026";
+var APP_VERSION_DATE = "11.12.2026";
 var CATS = ["food","transport","lodging","fun","shopping","other"];
 var CAT_ICON = {food:"🍔", transport:"🚗", lodging:"🏨", fun:"🎉", shopping:"🛍️", other:"✳️"};
 var NO_DEC = {UZS:1,JPY:1,KRW:1,VND:1,IDR:1,CLP:1,ISK:1,HUF:1,KZT:1,KGS:1,TJS:1,LAK:1,MMK:1,KHR:1,PYG:1,RWF:1,XOF:1,XAF:1,COP:1,IRR:1,AMD:1};
@@ -750,6 +750,10 @@ function createTrip(name, base){
     saveTrips(list);
     openTrip(id);
     commit("trip.meta", {name:name, base:base});
+    // В пустом состоянии есть USD с курсом 1. Если база не USD, этот курс никто не задавал:
+    // трата в долларах посчиталась бы как 1 $ = 1 единица базы. Убираем — доллары заводятся
+    // с настоящим курсом, как любая другая валюта. Старые поездки не трогаем.
+    if(base !== "USD") commit("cur.del", {code:"USD"});
     location.hash = "#t=" + encodeURIComponent(id);
     if(showFailToast) toast(T("trips.createFailed"));
     else toast(T("trips.created"));
@@ -850,6 +854,7 @@ function openNewTripModal(){
     m.close();
     createTrip(name, base);
   });
+  enterSubmits(m, m.querySelector("#ntOk"));
   setTimeout(function(){ var n=m.querySelector("#ntName"); if(n) n.focus(); }, 60);
 }
 
@@ -1249,6 +1254,11 @@ function bindTripEvents(){
   if(np) np.addEventListener("keydown", function(e){ if(e.key === "Enter") addPersonInline(); });
   var bs = document.getElementById("baseSel");
   if(bs) bs.addEventListener("change", function(){ setBaseCurrency(bs.value); });
+  // Enter в поле курса = «Добавить»
+  var nr = document.getElementById("newRate");
+  if(nr) nr.addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); addCurrencyInline(); } });
+  var sr = document.getElementById("spendRate");
+  if(sr) sr.addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); addSpendCurrencyInline(); } });
   var sp = document.getElementById("spendSel");
   if(sp) sp.addEventListener("change", function(){
     var code = sp.value;
@@ -1460,6 +1470,17 @@ function modal(title, bodyHTML, footHTML){
   function close(){ document.removeEventListener("keydown", onKey); scrim.remove(); }
   scrim.close = close;
   return scrim;
+}
+/* Enter в однострочном поле модалки = нажать главную кнопку (как в «Участниках»).
+   Поле со своим обработчиком Enter делает preventDefault — тогда не трогаем. */
+function enterSubmits(m, btn){
+  m.addEventListener("keydown", function(e){
+    if(e.key !== "Enter" || e.defaultPrevented || e.isComposing) return;
+    var t = e.target;
+    if(!t || t.tagName !== "INPUT") return;
+    e.preventDefault();
+    btn.click();
+  });
 }
 
 function openPeople(){
@@ -1740,6 +1761,7 @@ function openExpense(id){
     commit(isNew ? "expense.add" : "expense.edit", payload);
     m.close();
   });
+  enterSubmits(m, m.querySelector("#mSave-"+mu));
   refresh();
   if(initialMode === "manual") renderShareRows();
   setTimeout(function(){ amt.focus(); }, 60);
