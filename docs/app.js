@@ -15,7 +15,7 @@ var LS_LANG = "ts.lang";
 var LS_HISTORY_PREFIX = "ts.history.";
 var HISTORY_MAX = 200;
 var POLL_MS = 8000;
-var APP_VERSION_DATE = "11.12.2026";
+var APP_VERSION_DATE = "12.12.2026";
 var CATS = ["food","transport","lodging","fun","shopping","other"];
 var CAT_ICON = {food:"🍔", transport:"🚗", lodging:"🏨", fun:"🎉", shopping:"🛍️", other:"✳️"};
 var NO_DEC = {UZS:1,JPY:1,KRW:1,VND:1,IDR:1,CLP:1,ISK:1,HUF:1,KZT:1,KGS:1,TJS:1,LAK:1,MMK:1,KHR:1,PYG:1,RWF:1,XOF:1,XAF:1,COP:1,IRR:1,AMD:1};
@@ -690,7 +690,9 @@ function updateStatus(){
     textEl.textContent = qn>0 ? T("status.offlineQueue",{n:qn}) : T("status.syncError");
     return;
   }
-  if(syncBusy){ el.setAttribute("data-s","saving"); textEl.textContent = T("status.saving"); return; }
+  // «сохраняю…» — только когда реально отправляем свои операции. Фоновая проверка чужих
+  // изменений (каждые POLL_MS) статус не трогает, иначе он мигал каждые 8 с без действий.
+  if(syncBusy && qn>0){ el.setAttribute("data-s","saving"); textEl.textContent = T("status.saving"); return; }
   if(qn>0){ el.setAttribute("data-s","saving"); textEl.textContent = T("status.offlineQueue",{n:qn}); return; }
   el.setAttribute("data-s","saved"); textEl.textContent = T("status.saved");
 }
