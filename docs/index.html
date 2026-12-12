@@ -326,6 +326,13 @@ select.inp{appearance:none; background-image:linear-gradient(45deg,transparent 5
 }
 .fab:hover{filter:brightness(1.06)}
 
+/* полоска «Вышла новая версия — Обновить»: сразу под шапкой, вверху страницы */
+.updbar{max-width:920px; margin:8px auto 0; padding:8px 12px 8px 16px;
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  border:1px solid var(--accent); background:var(--accent-soft); color:var(--accent-ink);
+  border-radius:var(--r); font-size:14px; font-weight:600}
+.updbar[hidden]{display:none}
+@media (max-width:600px){ .updbar{margin:8px 16px 0} }
 .banner{
   border:1px solid var(--accent); background:var(--accent-soft); color:var(--accent-ink);
   border-radius:var(--r); padding:11px 14px; font-size:13.5px; margin-top:14px;
@@ -412,6 +419,7 @@ details.setup[open] > summary::after{content:'▴'}
   </div>
 </div>
 
+<div class="updbar" id="updBar" role="status" hidden></div>
 <div class="wrap" id="app"></div>
 
 <button type="button" class="fab" id="fab" hidden></button>

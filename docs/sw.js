@@ -6,7 +6,7 @@
 // app.js, i18n.js, config.js, стили, иконки) — иначе у людей, которые уже открывали
 // приложение, останется старая закэшированная копия и они не увидят изменений,
 // пока сами не почистят кэш вручную. Формат: 'trip-v2' -> 'trip-v2' -> 'trip-v3' ...
-const CACHE_VERSION = "trip-v15";
+const CACHE_VERSION = "trip-v16";
 
 // Список статики, которую кэшируем при установке. Пути — относительные,
 // т.к. приложение живёт в подпапке GitHub Pages (https://.../trip-split/).
@@ -25,7 +25,9 @@ const PRECACHE_URLS = [
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_VERSION)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
+      // cache:"reload" — мимо HTTP-кэша браузера: GitHub Pages отдаёт max-age=600, и без этого
+      // новая версия sw.js могла закэшировать СТАРЫЕ app.js/index.html (12.12.2026)
+      .then((cache) => cache.addAll(PRECACHE_URLS.map((u) => new Request(u, { cache: "reload" }))))
       .then(() => self.skipWaiting())
   );
 });

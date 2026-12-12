@@ -924,6 +924,7 @@ function renderTripList(){
     });
     h.push('</div><div class="hint" style="margin-top:8px">'+esc(T("trips.trash.hint"))+'</div></details>');
   }
+  h.push(appSettingsHTML());
   h.push('<div class="footnote">'+esc(T("footer.version",{date:APP_VERSION_DATE}))+'</div>');
   app.innerHTML = h.join("");
   var btn = document.getElementById("btnNewTrip");
@@ -963,6 +964,19 @@ function peopleFormHTML(){
 function howtoHTML(){
   return '<div class="howto"><b>'+esc(T("howto.ios.title"))+'</b><ol><li>'+esc(T("howto.ios.1"))+'</li><li>'+esc(T("howto.ios.2"))+'</li><li>'+esc(T("howto.ios.3"))+'</li></ol></div>'+
     '<div class="howto"><b>'+esc(T("howto.android.title"))+'</b><ol><li>'+esc(T("howto.android.1"))+'</li><li>'+esc(T("howto.android.2"))+'</li><li>'+esc(T("howto.android.3"))+'</li></ol></div>';
+}
+
+/* Общие настройки приложения (не поездки) — на главном экране «Мои поездки» (Рашид, 12.12.2026).
+   В поездке остались только её собственные: участники, валюты и курс, «кто вы». */
+function appSettingsHTML(){
+  return '<section><div class="eyebrow">'+esc(T("section.settings.title"))+'<span class="sp"></span></div><div class="card">'+
+    '<details class="setup"><summary>'+esc(T("settings.howto.summary"))+'</summary>'+howtoHTML()+'</details>'+
+    '<details class="setup"><summary>'+esc(T("settings.update.summary"))+'</summary>'+
+      '<div class="pad"><button class="btn btn-primary" data-act="appUpdate">'+esc(T("settings.update.btn"))+'</button>'+
+      '<div class="hint" style="margin-top:8px">'+esc(T("settings.update.hint"))+'</div>'+
+      '<div class="hint" style="margin-top:4px">'+esc(T("footer.version",{date:APP_VERSION_DATE}))+'</div></div></details>'+
+    '<details class="setup"><summary>'+esc(T("settings.privacy.summary"))+'</summary>'+privacyHTML()+'</details>'+
+    '</div></section>';
 }
 
 function privacyHTML(){
@@ -1220,15 +1234,6 @@ function renderTrip(){
          '<div class="hint" style="flex-basis:100%">'+esc(T("settings.currencies.spendHint"))+'</div></div>');
   h.push("</details>");
 
-  h.push('<details class="setup"><summary>'+esc(T("settings.howto.summary"))+'</summary>'+howtoHTML()+'</details>');
-
-  h.push('<details class="setup"><summary>'+esc(T("settings.update.summary"))+'</summary>'+
-         '<div class="pad"><button class="btn btn-primary" data-act="appUpdate">'+esc(T("settings.update.btn"))+'</button>'+
-         '<div class="hint" style="margin-top:8px">'+esc(T("settings.update.hint"))+'</div>'+
-         '<div class="hint" style="margin-top:4px">'+esc(T("footer.version",{date:APP_VERSION_DATE}))+'</div></div></details>');
-
-  h.push('<details class="setup"><summary>'+esc(T("settings.privacy.summary"))+'</summary>'+privacyHTML()+'</details>');
-
   h.push('<details class="setup"><summary>'+esc(T("settings.me.summary"))+'</summary><div class="pad"><div class="chips">');
   h.push(chipHTML("radio","me","me-none","", !ME, T("settings.me.clear"), "soft", ' data-act="me"'));
   S.people.forEach(function(p){
@@ -1238,7 +1243,7 @@ function renderTrip(){
 
   h.push("</div></section>");
 
-  h.push('<div class="footnote">'+esc(T("howto.invite"))+'<br>'+esc(T("footer.note",{base:baseCode()}))+'</div>');
+  h.push('<div class="footnote">'+esc(T("howto.invite"))+'<br>'+esc(T("footer.note",{base:baseCode()}))+'<br>'+esc(T("footer.appSettings"))+'</div>');
   h.push('<div class="footnote">'+esc(T("footer.version",{date:APP_VERSION_DATE}))+'</div>');
 
   app.innerHTML = h.join("");
@@ -2505,7 +2510,7 @@ function initLangSwitch(){
   sw.setAttribute("aria-label", T("lang.switchLabel"));
   sw.addEventListener("change", function(ev){
     var t = ev.target;
-    if(t && t.name === "lang"){ saveLang(t.value); renderAll(); }
+    if(t && t.name === "lang"){ saveLang(t.value); renderAll(); renderUpdateBar(); }
   });
 }
 
@@ -2525,11 +2530,40 @@ function wireGlobalEvents(){
   });
 }
 
+/* ========== «Вышла новая версия — Обновить» (12.12.2026) ==========
+   sw.js при установке новой версии сразу берёт управление (skipWaiting). Если страницей уже
+   управляла старая версия — значит, вышло обновление: показываем полоску. Сами НЕ перезагружаем,
+   чтобы не потерять трату, которую человек в этот момент вписывает. */
+var updateReady = false;
+function renderUpdateBar(){
+  var bar = document.getElementById("updBar");
+  if(!bar) return;
+  bar.hidden = !updateReady;
+  if(!updateReady) return;
+  bar.innerHTML = '<span>'+esc(T("update.bar.text"))+'</span><button type="button" class="btn btn-sm btn-primary" id="updBarBtn">'+esc(T("update.bar.btn"))+'</button>';
+  document.getElementById("updBarBtn").addEventListener("click", function(){ location.reload(); });
+}
+function initUpdateBar(){
+  if(!("serviceWorker" in navigator)) return;
+  var hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", function(){
+    if(!hadController){ hadController = true; return; } // первая установка — это не обновление
+    updateReady = true;
+    renderUpdateBar();
+  });
+  // приложение может висеть открытым днями: проверяем обновление при возврате на экран
+  document.addEventListener("visibilitychange", function(){
+    if(document.visibilityState !== "visible" || !navigator.serviceWorker.getRegistration) return;
+    navigator.serviceWorker.getRegistration().then(function(r){ if(r) r.update().catch(function(){}); }).catch(function(){});
+  });
+}
+
 /* ========== старт ========== */
 function boot(){
   initTelegram();
   initLangSwitch();
   wireGlobalEvents();
+  initUpdateBar();
   document.title = T("app.brand");
   window.addEventListener("hashchange", route);
   route();
