@@ -1044,7 +1044,12 @@ function renderTrip(){
   }
   var fabEl = document.getElementById("fab");
   fabEl.hidden = (TRIP_VIEW === "history");
-  fabEl.textContent = T("fab.addExpense");
+  // круглая кнопка «+» в углу (Рашид, 12.12.2026): широкая «+ Трата» закрывала строки при прокрутке.
+  // Подпись не пропала — она в aria-label и всплывающей подсказке.
+  var fabLabel = T("fab.addExpense").replace(/^\+\s*/, "");
+  fabEl.textContent = "+";
+  fabEl.setAttribute("aria-label", fabLabel);
+  fabEl.title = fabLabel;
 
   h.push('<div class="chips tabbar">'+
     chipHTML("radio","tripview","tv-main-main","main",TRIP_VIEW!=="history",T("nav.overview"),"",' data-act="view"')+
